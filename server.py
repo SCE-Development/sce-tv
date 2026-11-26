@@ -3,6 +3,7 @@ import os
 import pathlib
 import queue
 import signal
+import shlex
 import subprocess
 import sys
 import time
@@ -87,7 +88,7 @@ def kill_child_processes(parent_pid, sig=signal.SIGKILL):
 
 
 def start_vlc_process(
-    video_id,
+    path_to_video,
     rtmp_stream_url,
     video_type,
     start_offset_seconds=None,
@@ -96,8 +97,8 @@ def start_vlc_process(
     title=None,
     thumbnail=None,
 ):
-    if not video_id:
-        logger.error(f'start_vlc_process was sent bad value for video_id: "{video_id}"')
+    if not path_to_video:
+        logger.error(f'start_vlc_process was sent bad value for path: "{path_to_video}"')
         return None
     maybe_loop = ""
     maybe_start_offset = ""
@@ -107,7 +108,7 @@ def start_vlc_process(
     if start_offset_seconds != None:
         maybe_start_offset = f" -ss {start_offset_seconds}"
 
-    COMMAND = f"ffmpeg {maybe_start_offset} -re {maybe_loop} -i {video_id} -c:v libx264 -preset veryfast -tune zerolatency -c:a aac -ar 44100 -f flv {rtmp_stream_url} > /dev/null"
+    COMMAND = f"ffmpeg {maybe_start_offset} -re {maybe_loop} -i {shlex.quote(path_to_video)} -c:v libx264 -preset veryfast -tune zerolatency -c:a aac -ar 44100 -f flv {rtmp_stream_url} > /dev/null"
     process = subprocess.Popen(
         COMMAND,
         stdin=subprocess.DEVNULL,
@@ -117,10 +118,10 @@ def start_vlc_process(
     )
     MetricsHandler.ffmpeg_streams_created.labels(stream_name=rtmp_stream_url).inc()
     process_dict_mutex.acquire()
-    logger.info(f"playing {video_id} on process {process.pid} for stream {rtmp_stream_url}")
+    logger.info(f"playing {path_to_video} on process {process.pid} for stream {rtmp_stream_url}")
     process_dict[rtmp_stream_url][video_type] = youtube_helpers.VideoMetadata(
         process.pid,
-        video_id,
+        path_to_video,
         url=url,
         title=title,
         thumbnail=thumbnail,
@@ -315,7 +316,7 @@ def handle_disk_playlist(path: pathlib.Path, rtmp_stream_url, loop=False):
             maybe_thumbnail = None
 
             exit_code = play_video(
-                resolved,
+                str(resolved),
                 rtmp_stream_url,
                 # start_offset_seconds:
                 None,
@@ -358,6 +359,7 @@ async def play(path: typing.Optional[str] = None):
     if str(path).lower() == 'cache':
         return {
             "result": {
+                "path": "cache",
                 "content": cache.list_entries(),
                 "parent": None,
             }
@@ -373,16 +375,17 @@ async def play(path: typing.Optional[str] = None):
         if resolved == required:
             parent = None
 
-        for path in resolved.iterdir():
+        for resolved_file_path in resolved.iterdir():
             result.append(
                 {
-                    "name": path.name,
-                    "is_directory": path.is_dir(),
-                    "path": path,
+                    "name": resolved_file_path.name,
+                    "is_directory": resolved_file_path.is_dir(),
+                    "path": resolved_file_path,
                 }
             )
         return {
             "result": {
+                "path": resolved,
                 "content": result,
                 "parent": parent,
             },
@@ -403,7 +406,7 @@ async def play_file(request: Request):
 
     rtmp_stream_url = args.rtmp_stream_url or os.path.join(args.rtmp_base_url, data.get("stream"))
     required = pathlib.Path(args.download_file_location)
-    p = pathlib.Path(data["path"])
+    p = pathlib.Path(unquote(data["path"]))
     resolved = p.resolve()
     # what if its `/valid/path/thing; rm -rf /`?
     path_valid = required in list(resolved.parents)
@@ -433,8 +436,7 @@ async def play_file(request: Request):
         t = threading.Thread(
             target=play_video,
             args=(
-                # escape any spaces
-                str(resolved).replace(" ", "\ "),
+                str(resolved),
                 rtmp_stream_url,
                 # start_offset_seconds:
                 None,
