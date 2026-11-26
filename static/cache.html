@@ -19,7 +19,7 @@
         }
         .btn-group > button {
             height: 100%;
-            width: 53px;
+            min-width: 53px;
         }
     </style>
 </head>
@@ -30,6 +30,7 @@
     <button id="home-btn">go to top directory</button>
     <button id="back-btn">↩ go back</button>
     <h2 id="path-title"></h2>
+    <h3 id="stream-title"></h3>
     <button id="play-dir-btn">play entire directory</button>
     <div id="country"></div>
     <script>
@@ -143,7 +144,8 @@
                     parentButton.setAttribute('hidden', 'true');
                 }
                 let output = '';
-                document.getElementById('path-title').textContent = decodeURIComponent(params.path);
+                document.getElementById('path-title').textContent =
+                    decodeURIComponent(params.path || result.path);
                 result.content.forEach(function (item) {
                     if (item.is_directory) {
                         const placeToGo = new URL(window.location.href);
@@ -178,15 +180,27 @@
                 const maybePlayButtons = document.getElementsByClassName('play-btn');
                 const maybeDeleteButtons = document.getElementsByClassName('delete-btn');
                 if (maybePlayButtons) {
-                    for (var i = 0; i < maybePlayButtons.length; i++) {
+                    for (let i = 0; i < maybePlayButtons.length; i++) {
                         maybePlayButtons[i].addEventListener(
                             'click',
-                            (e) => playVideo(
-                                e.target.value,
-                                false,
-                                e.target.dataset.name,
-                                e.target.dataset.thumbnail,
-                            ),
+                            (e) => {
+                                const button = e.currentTarget;
+                                button.textContent = "Success!"
+                                button.style.backgroundColor = "#3cb37180";
+                                button.setAttribute('disabled', true);
+                                playVideo(
+                                    e.target.value,
+                                    false,
+                                    e.target.dataset.name,
+                                    e.target.dataset.thumbnail,
+                                );
+
+                                setTimeout(() => {
+                                    button.textContent = "play"
+                                    button.style.backgroundColor = "";
+                                    button.removeAttribute('disabled');
+                                }, 700);
+                            },
                             false,
                         );
                     }
@@ -227,6 +241,10 @@
                 });
             }
         });
+        if (urlSearchParams.get('stream')) {
+            document.getElementById('stream-title').textContent =
+                "You are on stream " + urlSearchParams.get('stream');
+        }
     </script>
 </body>
 
